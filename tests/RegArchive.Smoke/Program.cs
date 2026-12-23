@@ -71,6 +71,17 @@ internal static class Program
                 ? RegistryView.Registry64 : RegistryView.Registry32), "Native view export succeeds.");
             Check(File.ReadAllBytes(defaultFile).SequenceEqual(File.ReadAllBytes(native)), "Default matches OS-native output.");
 
+            // A hard link sees every byte written into the old file, but not a file that replaces it.
+            string old = Path.Combine(directory, "old.reg");
+            string link = Path.Combine(directory, "link.reg");
+            File.WriteAllBytes(old, sentinel);
+            Check(CreateHardLinkW(link, old, 0), "Hard link created.");
+            Check(!RegArchive.Export(registryPath + "\\missing", old), "Overwriting with a missing key fails.");
+            Check(File.ReadAllBytes(old).SequenceEqual(sentinel), "Failed overwrite preserves the old archive.");
+            Check(RegArchive.Export(registryPath, old), "Overwrite succeeds.");
+            Check(File.ReadAllBytes(old).SequenceEqual(File.ReadAllBytes(native)), "Overwrite replaced the old archive.");
+            Check(File.ReadAllBytes(link).SequenceEqual(sentinel), "Overwrite never wrote into the old archive.");
+
             using (FileStream locked = new(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                 Check(!RegArchive.Export(registryPath, path), "Exclusive destination lock returns false.");
             Check(File.ReadAllBytes(path).SequenceEqual(sentinel), "Locked destination bytes preserved.");
@@ -113,6 +124,10 @@ internal static class Program
                 throw new InvalidOperationException("Owned temporary directory remains.");
         }
     }
+
+    [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateHardLinkW(string newFile, string existingFile, nint reserved);
 
     private static void CheckSeparateViews(string directory)
     {

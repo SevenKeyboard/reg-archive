@@ -43,20 +43,19 @@ public static class RegArchive
             filePath = Path.GetFullPath(filePath);
             directory = Path.GetDirectoryName(filePath)!;
             Directory.CreateDirectory(directory);
-            if (overwrite)
-                return Run("export", keyPath, filePath, view);
-            if (File.Exists(filePath))
+            if (Directory.Exists(filePath) || (!overwrite && File.Exists(filePath)))
                 return false;
 
             string candidate = Path.Combine(directory, $".RegArchive-{Guid.NewGuid():N}.reg");
             using (new FileStream(candidate, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 temporaryPath = candidate;
 
-            // Never let reg.exe prompt or race to overwrite the caller's destination.
+            // reg.exe writes in place. Exporting beside the destination keeps an older archive intact
+            // until the new one is complete, and never races to overwrite the caller's file.
             if (!Run("export", keyPath, temporaryPath, view))
                 return false;
 
-            File.Move(temporaryPath, filePath, overwrite: false);
+            File.Move(temporaryPath, filePath, overwrite);
             return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException
