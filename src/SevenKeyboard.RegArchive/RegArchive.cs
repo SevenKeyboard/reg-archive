@@ -19,10 +19,20 @@ public static class RegArchive
 {
     public static bool Import(string filePath, RegistryView view = RegistryView.Default)
     {
-        if (string.IsNullOrEmpty(filePath) || filePath.Contains('"') || !File.Exists(filePath))
+        if (string.IsNullOrEmpty(filePath) || filePath.Contains('"') || !IsValidView(view))
             return false;
 
-        return Run("import", filePath, null, view);
+        try
+        {
+            // Keep validation and reg.exe on the same file if the working directory changes.
+            string fullPath = Path.GetFullPath(filePath);
+            return File.Exists(fullPath) && Run("import", fullPath, null, view);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException
+            or ArgumentException or NotSupportedException or SecurityException)
+        {
+            return false;
+        }
     }
 
     public static bool Export(string keyPath, string filePath, bool overwrite = true,
@@ -56,6 +66,7 @@ public static class RegArchive
                 return false;
 
             File.Move(temporaryPath, filePath, overwrite);
+            temporaryPath = null; // The old name no longer belongs to this operation.
             return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException
@@ -91,6 +102,8 @@ public static class RegArchive
         try
         {
             string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            if (!Path.IsPathFullyQualified(windows))
+                return false;
             string system = Environment.Is64BitOperatingSystem && !Environment.Is64BitProcess
                 && File.Exists(Path.Combine(windows, "Sysnative", "reg.exe"))
                 ? "Sysnative" : "System32";
